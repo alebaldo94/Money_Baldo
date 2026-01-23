@@ -1,6 +1,7 @@
 """Main entry point for Money Baldo Telegram bot."""
 
 import logging
+from logging.handlers import RotatingFileHandler
 from telegram import Update
 from telegram.ext import (
     Application,
@@ -11,7 +12,7 @@ from telegram.ext import (
     ContextTypes
 )
 
-from bot.config import TELEGRAM_BOT_TOKEN, DEBUG
+from bot.config import TELEGRAM_BOT_TOKEN, DEBUG, LOG_FILE
 from bot.database import init_db
 from bot.handlers.start import start
 from telegram.ext import CallbackQueryHandler
@@ -43,11 +44,26 @@ from bot.handlers.master import (
     movimenti_back_callback
 )
 
-# Set up logging
-logging.basicConfig(
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    level=logging.DEBUG if DEBUG else logging.INFO
+# Set up logging with file rotation
+log_format = '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+log_level = logging.DEBUG if DEBUG else logging.INFO
+
+# Console handler
+logging.basicConfig(format=log_format, level=log_level)
+
+# File handler with rotation (max 5MB, keep 5 backup files)
+file_handler = RotatingFileHandler(
+    LOG_FILE,
+    maxBytes=5*1024*1024,
+    backupCount=5,
+    encoding='utf-8'
 )
+file_handler.setFormatter(logging.Formatter(log_format))
+file_handler.setLevel(log_level)
+
+# Add file handler to root logger
+logging.getLogger().addHandler(file_handler)
+
 logger = logging.getLogger(__name__)
 
 

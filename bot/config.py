@@ -31,5 +31,10 @@ ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif"}
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
 UPLOAD_DIR = "data/uploads"
 
-# Ensure upload directory exists
+# Logging Configuration
+LOG_DIR = "data/logs"
+LOG_FILE = os.path.join(LOG_DIR, "bot.log")
+
+# Ensure directories exist
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+os.makedirs(LOG_DIR, exist_ok=True)

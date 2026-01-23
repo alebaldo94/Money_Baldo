@@ -1,11 +1,14 @@
 """Client handlers for Money Baldo bot."""
 
+import logging
 from telegram import Update
 from telegram.ext import ContextTypes, ConversationHandler
 from bot.database import get_session
 from bot.services.auth import get_or_create_user
 from bot.services.balance import get_user_balance, get_user_transactions, add_payment
 from bot.models import TransactionTypeEnum, TransactionStatusEnum
+
+logger = logging.getLogger(__name__)
 
 # Conversation states for payment
 PAYMENT_AMOUNT = 1
@@ -15,12 +18,13 @@ PAYMENT_CONFIRM = 3
 
 async def saldo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /saldo command - Show user balance.
-    
+
     Args:
         update: Telegram update
         context: Telegram context
     """
     user = update.effective_user
+    logger.info(f"CMD /saldo - User: {user.username} (ID: {user.id})")
     session = get_session()
     from bot.config import SPOTIFY_MONTHLY_COST
     # Link di pagamento Spotify (ipotetico, da personalizzare)
@@ -78,12 +82,13 @@ Use /paga to make a payment or /movimenti to see your transaction history.
 
 async def movimenti(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /movimenti command - Show user transactions.
-    
+
     Args:
         update: Telegram update
         context: Telegram context
     """
     user = update.effective_user
+    logger.info(f"CMD /movimenti - User: {user.username} (ID: {user.id})")
     session = get_session()
     
     try:
@@ -120,14 +125,16 @@ async def movimenti(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def paga_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Handle /paga command - Start payment process.
-    
+
     Args:
         update: Telegram update
         context: Telegram context
-    
+
     Returns:
         Next conversation state
     """
+    user = update.effective_user
+    logger.info(f"CMD /paga - User: {user.username} (ID: {user.id}) - Started payment process")
     message = """
 <b>💳 Payment Process</b>
 
@@ -140,17 +147,19 @@ Please enter the payment amount (in euros, e.g., 10.50):
 
 async def paga_amount(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Handle amount input in payment process.
-    
+
     Args:
         update: Telegram update
         context: Telegram context
-    
+
     Returns:
         Next conversation state
     """
+    user = update.effective_user
     try:
         amount = float(update.message.text)
-        
+        logger.info(f"PAYMENT - User: {user.username} (ID: {user.id}) - Amount entered: €{amount:.2f}")
+
         if amount <= 0:
             await update.message.reply_html("Amount must be greater than 0. Please try again:")
             return PAYMENT_AMOUNT
@@ -177,22 +186,23 @@ Send an image file (JPG, PNG, or GIF):
 
 async def paga_image(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Handle image upload in payment process.
-    
+
     Args:
         update: Telegram update
         context: Telegram context
-    
+
     Returns:
         Next conversation state
     """
     from bot.config import ALLOWED_EXTENSIONS, MAX_FILE_SIZE, UPLOAD_DIR
     import os
     from datetime import datetime
-    
+
     user = update.effective_user
-    
+
     # Check if message contains photo
     if not update.message.photo:
+        logger.warning(f"PAYMENT - User: {user.username} (ID: {user.id}) - Invalid image format")
         await update.message.reply_html("Please send an image file. Supported formats: JPG, PNG, GIF")
         return PAYMENT_IMAGE
     
@@ -213,7 +223,8 @@ async def paga_image(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         
         # Download and save image
         await file.download_to_drive(filepath)
-        
+        logger.info(f"PAYMENT - User: {user.username} (ID: {user.id}) - Image uploaded: {filename}")
+
         # Store image path in context
         context.user_data["payment_image"] = filepath
         
@@ -276,7 +287,8 @@ async def paga_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
             description="User submitted payment",
             image_path=image_path
         )
-        
+        logger.info(f"PAYMENT SUBMITTED - User: {user.username} (ID: {user.id}) - Amount: €{amount:.2f} - Transaction ID: {transaction.id}")
+
         # Notify master
         from bot.services.notifications import notify_payment_received
         master_notified = await notify_payment_received(context.bot, user.username, amount)
@@ -306,13 +318,15 @@ Use /saldo to check your balance.
 
 async def cancel_payment(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Cancel payment process.
-    
+
     Args:
         update: Telegram update
         context: Telegram context
-    
+
     Returns:
         ConversationHandler.END
     """
+    user = update.effective_user
+    logger.info(f"PAYMENT CANCELLED - User: {user.username} (ID: {user.id})")
     await update.message.reply_html("<b>Payment process cancelled.</b>\n\nUse /paga to start a new payment.")
     return ConversationHandler.END

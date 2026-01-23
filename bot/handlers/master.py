@@ -1,5 +1,6 @@
 """Master (admin) handlers for Money Baldo bot."""
 
+import logging
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes, ConversationHandler
 from sqlalchemy import func
@@ -15,6 +16,8 @@ from bot.services.balance import (
     get_user_transactions
 )
 from bot.models import User, Transaction, TransactionTypeEnum, TransactionStatusEnum, RoleEnum
+
+logger = logging.getLogger(__name__)
 
 # Conversation states
 SET_COST_INPUT = 1
@@ -47,7 +50,11 @@ async def utenti(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         update: Telegram update
         context: Telegram context
     """
+    user = update.effective_user
+    logger.info(f"CMD /utenti - User: {user.username} (ID: {user.id})")
+
     if not await check_master_access(update, context):
+        logger.warning(f"ACCESS DENIED - /utenti - User: {user.username} (ID: {user.id})")
         await update.message.reply_html("❌ <b>Access Denied</b>\n\nThis command is only available to administrators.")
         return
 
@@ -81,7 +88,11 @@ async def movimenti_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         update: Telegram update
         context: Telegram context
     """
+    user = update.effective_user
+    logger.info(f"CMD /movimenti_all - User: {user.username} (ID: {user.id})")
+
     if not await check_master_access(update, context):
+        logger.warning(f"ACCESS DENIED - /movimenti_all - User: {user.username} (ID: {user.id})")
         await update.message.reply_html("❌ <b>Access Denied</b>\n\nThis command is only available to administrators.")
         return
 
@@ -127,7 +138,11 @@ async def conferma(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         update: Telegram update
         context: Telegram context
     """
+    user = update.effective_user
+    logger.info(f"CMD /conferma - User: {user.username} (ID: {user.id}) - Args: {context.args}")
+
     if not await check_master_access(update, context):
+        logger.warning(f"ACCESS DENIED - /conferma - User: {user.username} (ID: {user.id})")
         await update.message.reply_html("❌ <b>Access Denied</b>\n\nThis command is only available to administrators.")
         return
 
@@ -170,6 +185,7 @@ async def conferma(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                     transaction = approve_transaction(session_inner, transaction_id)
 
                     if transaction:
+                        logger.info(f"PAYMENT APPROVED - Transaction ID: {transaction_id} - User: {transaction.user.username} - Amount: €{transaction.amount:.2f} - By: {user.username}")
                         # Notify user
                         from bot.services.notifications import notify_payment_approved
                         await notify_payment_approved(context.bot, transaction.user.telegram_id, transaction.amount)
@@ -194,7 +210,11 @@ async def rifiuta(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         update: Telegram update
         context: Telegram context
     """
+    user = update.effective_user
+    logger.info(f"CMD /rifiuta - User: {user.username} (ID: {user.id}) - Args: {context.args}")
+
     if not await check_master_access(update, context):
+        logger.warning(f"ACCESS DENIED - /rifiuta - User: {user.username} (ID: {user.id})")
         await update.message.reply_html("❌ <b>Access Denied</b>\n\nThis command is only available to administrators.")
         return
 
@@ -210,6 +230,7 @@ async def rifiuta(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             transaction = reject_transaction(session, transaction_id)
 
             if transaction:
+                logger.info(f"PAYMENT REJECTED - Transaction ID: {transaction_id} - User: {transaction.user.username} - Amount: €{transaction.amount:.2f} - By: {user.username}")
                 # Notify user
                 from bot.services.notifications import notify_payment_rejected
                 await notify_payment_rejected(context.bot, transaction.user.telegram_id, transaction.amount)
@@ -234,7 +255,11 @@ async def set_costo_start(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     Returns:
         Next conversation state
     """
+    user = update.effective_user
+    logger.info(f"CMD /set_costo - User: {user.username} (ID: {user.id})")
+
     if not await check_master_access(update, context):
+        logger.warning(f"ACCESS DENIED - /set_costo - User: {user.username} (ID: {user.id})")
         await update.message.reply_html("❌ <b>Access Denied</b>\n\nThis command is only available to administrators.")
         return ConversationHandler.END
 
@@ -283,6 +308,8 @@ async def set_costo_input(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         session = get_session()
         try:
             set_spotify_cost(session, cost)
+            user = update.effective_user
+            logger.info(f"CONFIG UPDATED - spotify_monthly_cost = €{cost:.2f} - By: {user.username} (ID: {user.id})")
         finally:
             session.close()
 
@@ -317,7 +344,11 @@ async def cancel_set_costo(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
 async def saldi_master(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Mostra tabella saldi utenti per il Master."""
+    user = update.effective_user
+    logger.info(f"CMD /saldi_master - User: {user.username} (ID: {user.id})")
+
     if not await check_master_access(update, context):
+        logger.warning(f"ACCESS DENIED - /saldi_master - User: {user.username} (ID: {user.id})")
         await update.message.reply_html("❌ <b>Accesso negato</b>\n\nSolo il Master può usare questo comando.")
         return
 
@@ -368,7 +399,11 @@ async def saldi_master(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 async def movimenti_utente(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Mostra lista utenti per selezionare e vedere i movimenti."""
+    user = update.effective_user
+    logger.info(f"CMD /movimenti_utente - User: {user.username} (ID: {user.id})")
+
     if not await check_master_access(update, context):
+        logger.warning(f"ACCESS DENIED - /movimenti_utente - User: {user.username} (ID: {user.id})")
         await update.message.reply_html("❌ <b>Accesso negato</b>\n\nSolo il Master può usare questo comando.")
         return
 
@@ -412,6 +447,8 @@ async def movimenti_utente_callback(update: Update, context: ContextTypes.DEFAUL
 
     # Estrai user_id dal callback_data
     user_id = int(query.data.replace("mov_user_", ""))
+    caller = update.effective_user
+    logger.info(f"CALLBACK mov_user_{user_id} - Called by: {caller.username} (ID: {caller.id})")
 
     session = get_session()
     try:
