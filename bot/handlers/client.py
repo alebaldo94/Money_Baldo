@@ -22,26 +22,43 @@ async def saldo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """
     user = update.effective_user
     session = get_session()
-    
+    from bot.config import SPOTIFY_MONTHLY_COST
+    # Link di pagamento Spotify (ipotetico, da personalizzare)
+    payment_link = "https://www.spotify.com/it/purchase/"  # Sostituire con link reale
     try:
-        # Get or create user
         db_user = get_or_create_user(session, telegram_id=user.id, username=user.username)
-        
-        # Get balance
         balance_info = get_user_balance(session, db_user)
-        
-        # Format message
         owes = balance_info["owes"]
         excess = balance_info["excess_paid"]
-        
-        if owes > 0:
-            status = f"<b>You owe: €{owes:.2f}</b>"
-        elif excess > 0:
-            status = f"<b>You've paid too much: €{excess:.2f}</b>"
+        lang = context.user_data.get("lang", "it")
+        if lang == "it":
+            if owes > 0:
+                status = f"<b>Devi ancora pagare: €{owes:.2f}</b>"
+            elif excess > 0:
+                status = f"<b>Hai pagato troppo: €{excess:.2f}</b>"
+            else:
+                status = "<b>Il tuo saldo è in pari!</b>"
+            message = f"""
+<b>💰 Il tuo saldo</b>
+
+{status}
+
+<b>Dettagli:</b>
+Addebiti totali: €{balance_info['total_debits']:.2f}
+Pagamenti totali: €{balance_info['total_payments']:.2f}
+
+<a href=\"{payment_link}\">Paga la quota Spotify mensile ({SPOTIFY_MONTHLY_COST:.2f}€)</a>
+
+Usa /paga per inviare un pagamento o /movimenti per vedere la cronologia.
+"""
         else:
-            status = "<b>Your balance is settled!</b>"
-        
-        message = f"""
+            if owes > 0:
+                status = f"<b>You owe: €{owes:.2f}</b>"
+            elif excess > 0:
+                status = f"<b>You've paid too much: €{excess:.2f}</b>"
+            else:
+                status = "<b>Your balance is settled!</b>"
+            message = f"""
 <b>💰 Your Balance</b>
 
 {status}
@@ -50,11 +67,11 @@ async def saldo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 Total charged: €{balance_info['total_debits']:.2f}
 Total paid: €{balance_info['total_payments']:.2f}
 
+<a href=\"{payment_link}\">Pay your monthly Spotify fee ({SPOTIFY_MONTHLY_COST:.2f}€)</a>
+
 Use /paga to make a payment or /movimenti to see your transaction history.
 """
-        
-        await update.message.reply_html(message)
-        
+        await update.message.reply_html(message, disable_web_page_preview=True)
     finally:
         session.close()
 

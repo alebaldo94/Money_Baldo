@@ -14,6 +14,8 @@ from telegram.ext import (
 from bot.config import TELEGRAM_BOT_TOKEN, DEBUG
 from bot.database import init_db
 from bot.handlers.start import start
+from telegram.ext import CallbackQueryHandler
+from bot.handlers import start as start_handler
 from bot.handlers.client import (
     saldo,
     movimenti,
@@ -33,7 +35,8 @@ from bot.handlers.master import (
     rifiuta,
     set_costo_start,
     set_costo_input,
-    SET_COST_INPUT
+    SET_COST_INPUT,
+    saldi_master
 )
 
 # Set up logging
@@ -59,9 +62,12 @@ def main():
     application = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
     
     # Add handlers
-    
+
     # Start handler
     application.add_handler(CommandHandler("start", start))
+    # CallbackQueryHandler per pulsanti inline
+    application.add_handler(CallbackQueryHandler(start_handler.language_callback, pattern="^lang_"))
+    application.add_handler(CallbackQueryHandler(start_handler.menu_callback, pattern="^(saldo|movimenti|paga)$"))
     
     # Client handlers
     application.add_handler(CommandHandler("saldo", saldo))
@@ -90,6 +96,7 @@ def main():
     application.add_handler(CommandHandler("movimenti_all", movimenti_all))
     application.add_handler(CommandHandler("conferma", conferma))
     application.add_handler(CommandHandler("rifiuta", rifiuta))
+    application.add_handler(CommandHandler("saldi_master", saldi_master))
     
     # Set cost conversation handler
     set_cost_conversation = ConversationHandler(

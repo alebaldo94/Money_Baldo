@@ -1,3 +1,37 @@
+async def saldi_master(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Mostra tabella saldi utenti per il Master."""
+    if not await check_master_access(update, context):
+        await update.message.reply_html("❌ <b>Accesso negato</b>\n\nSolo il Master può usare questo comando.")
+        return
+    session = get_session()
+    try:
+        balances = get_all_users_balances(session)
+        lang = context.user_data.get("lang", "it")
+        debitori = [b for b in balances if b["owes"] > 0]
+        pari_credito = [b for b in balances if b["owes"] == 0]
+        if lang == "it":
+            msg = "<b>💸 Utenti a debito</b>\n<table border='1'><tr><th>Utente</th><th>Saldo</th></tr>"
+            for b in debitori:
+                msg += f"<tr><td>{b['username'] or 'Sconosciuto'}</td><td>€{b['owes']:.2f}</td></tr>"
+            msg += "</table>"
+            msg += "\n\n<b>✅ Utenti in pari o credito</b>\n<table border='1'><tr><th>Utente</th><th>Saldo</th></tr>"
+            for b in pari_credito:
+                saldo = b['excess_paid'] if b['excess_paid'] > 0 else 0
+                msg += f"<tr><td>{b['username'] or 'Sconosciuto'}</td><td>€{saldo:.2f}</td></tr>"
+            msg += "</table>"
+        else:
+            msg = "<b>💸 Users in debt</b>\n<table border='1'><tr><th>User</th><th>Balance</th></tr>"
+            for b in debitori:
+                msg += f"<tr><td>{b['username'] or 'Unknown'}</td><td>€{b['owes']:.2f}</td></tr>"
+            msg += "</table>"
+            msg += "\n\n<b>✅ Users settled or in credit</b>\n<table border='1'><tr><th>User</th><th>Balance</th></tr>"
+            for b in pari_credito:
+                saldo = b['excess_paid'] if b['excess_paid'] > 0 else 0
+                msg += f"<tr><td>{b['username'] or 'Unknown'}</td><td>€{saldo:.2f}</td></tr>"
+            msg += "</table>"
+        await update.message.reply_html(msg, disable_web_page_preview=True)
+    finally:
+        session.close()
 """Master (admin) handlers for Money Baldo bot."""
 
 from telegram import Update
