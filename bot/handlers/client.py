@@ -5,7 +5,7 @@ from telegram.ext import ContextTypes, ConversationHandler
 from bot.database import get_session
 from bot.services.auth import get_or_create_user
 from bot.services.balance import get_user_balance, get_user_transactions, add_payment
-from bot.models import TransactionTypeEnum
+from bot.models import TransactionTypeEnum, TransactionStatusEnum
 
 # Conversation states for payment
 PAYMENT_AMOUNT = 1
@@ -102,7 +102,7 @@ async def movimenti(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         
         for t in transactions:
             type_emoji = "💳" if t.type == TransactionTypeEnum.PAYMENT else "🔴"
-            status_emoji = "✅" if t.status.value == "APPROVED" else ("⏳" if t.status.value == "PENDING" else "❌")
+            status_emoji = "✅" if t.status == TransactionStatusEnum.APPROVED else ("⏳" if t.status == TransactionStatusEnum.PENDING else "❌")
             
             message += f"{type_emoji} {status_emoji} {t.created_at.strftime('%d/%m/%Y %H:%M')}\n"
             message += f"   {t.type.value}: €{t.amount:.2f}\n"

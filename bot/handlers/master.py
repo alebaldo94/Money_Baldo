@@ -43,9 +43,10 @@ from bot.services.balance import (
     get_all_users_balances,
     get_pending_payments,
     approve_transaction,
-    reject_transaction
+    reject_transaction,
+    get_spotify_cost,
+    set_spotify_cost
 )
-from bot.config import SPOTIFY_MONTHLY_COST
 from bot.models import User, TransactionTypeEnum
 
 # Conversation states
@@ -258,59 +259,90 @@ async def rifiuta(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def set_costo_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Handle /set_costo command - Set monthly Spotify cost.
-    
+
     Args:
         update: Telegram update
         context: Telegram context
-    
+
     Returns:
         Next conversation state
     """
     if not await check_master_access(update, context):
         await update.message.reply_html("❌ <b>Access Denied</b>\n\nThis command is only available to administrators.")
         return ConversationHandler.END
-    
+
+    session = get_session()
+    try:
+        current_cost = get_spotify_cost(session)
+    finally:
+        session.close()
+
     message = f"""
 <b>💵 Set Spotify Monthly Cost</b>
 
-Current cost: €{SPOTIFY_MONTHLY_COST:.2f}
+Current cost: €{current_cost:.2f}
 
 Please enter the new monthly cost (e.g., 13.99):
+
+Use /cancel to abort.
 """
-    
+
     await update.message.reply_html(message)
     return SET_COST_INPUT
 
 
 async def set_costo_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Handle cost input.
-    
+
     Args:
         update: Telegram update
         context: Telegram context
-    
+
     Returns:
         ConversationHandler.END
     """
     try:
         cost = float(update.message.text)
-        
+
         if cost <= 0:
             await update.message.reply_html("Cost must be greater than 0. Please try again:")
             return SET_COST_INPUT
-        
-        # Note: In a production system, this would update a configuration in the database
-        # For now, we just confirm the input
+
+        if cost > 1000:
+            await update.message.reply_html("Cost seems too high (max €1000). Please enter a valid amount:")
+            return SET_COST_INPUT
+
+        # Save to database
+        session = get_session()
+        try:
+            set_spotify_cost(session, cost)
+        finally:
+            session.close()
+
         await update.message.reply_html(f"""
 <b>✅ Cost Updated</b>
 
 New monthly Spotify cost: <b>€{cost:.2f}</b>
 
-<i>Note: This change will apply to future debits.</i>
+<i>This change will apply to future debits.</i>
 """)
-        
+
         return ConversationHandler.END
-        
+
     except ValueError:
         await update.message.reply_html("Invalid amount. Please enter a valid number (e.g., 13.99):")
         return SET_COST_INPUT
+
+
+async def cancel_set_costo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """Cancel set_costo conversation.
+
+    Args:
+        update: Telegram update
+        context: Telegram context
+
+    Returns:
+        ConversationHandler.END
+    """
+    await update.message.reply_html("<b>Operation cancelled.</b>")
+    return ConversationHandler.END

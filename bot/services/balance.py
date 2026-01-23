@@ -3,8 +3,47 @@
 from datetime import datetime, date
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from bot.models import User, Transaction, TransactionTypeEnum, TransactionStatusEnum
+from bot.models import User, Transaction, TransactionTypeEnum, TransactionStatusEnum, Config
 from bot.config import SPOTIFY_MONTHLY_COST
+
+
+def get_spotify_cost(session: Session) -> float:
+    """Get current Spotify monthly cost from database.
+
+    Args:
+        session: Database session
+
+    Returns:
+        Spotify monthly cost (from DB or default from config)
+    """
+    config = session.query(Config).filter(Config.key == "spotify_monthly_cost").first()
+    if config:
+        try:
+            return float(config.value)
+        except ValueError:
+            pass
+    return SPOTIFY_MONTHLY_COST
+
+
+def set_spotify_cost(session: Session, cost: float) -> Config:
+    """Set Spotify monthly cost in database.
+
+    Args:
+        session: Database session
+        cost: New monthly cost
+
+    Returns:
+        Config instance
+    """
+    config = session.query(Config).filter(Config.key == "spotify_monthly_cost").first()
+    if config:
+        config.value = str(cost)
+    else:
+        config = Config(key="spotify_monthly_cost", value=str(cost))
+        session.add(config)
+    session.commit()
+    session.refresh(config)
+    return config
 
 
 def get_user_balance(session: Session, user: User) -> dict:

@@ -49,9 +49,9 @@ class User(Base):
 
 class Transaction(Base):
     """Transaction model representing a financial transaction."""
-    
+
     __tablename__ = "transactions"
-    
+
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     type = Column(SQLEnum(TransactionTypeEnum), nullable=False)
@@ -61,9 +61,23 @@ class Transaction(Base):
     status = Column(SQLEnum(TransactionStatusEnum), default=TransactionStatusEnum.PENDING, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
+
     # Relationships
     user = relationship("User", back_populates="transactions")
-    
+
     def __repr__(self):
         return f"<Transaction(user_id={self.user_id}, type={self.type}, amount={self.amount}, status={self.status})>"
+
+
+class Config(Base):
+    """Configuration model for storing app settings."""
+
+    __tablename__ = "config"
+
+    id = Column(Integer, primary_key=True)
+    key = Column(String(100), unique=True, nullable=False, index=True)
+    value = Column(String(500), nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def __repr__(self):
+        return f"<Config(key={self.key}, value={self.value})>"

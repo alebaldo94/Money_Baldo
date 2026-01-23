@@ -35,6 +35,7 @@ from bot.handlers.master import (
     rifiuta,
     set_costo_start,
     set_costo_input,
+    cancel_set_costo,
     SET_COST_INPUT,
     saldi_master
 )
@@ -104,7 +105,7 @@ def main():
         states={
             SET_COST_INPUT: [MessageHandler(filters.TEXT & ~filters.COMMAND, set_costo_input)]
         },
-        fallbacks=[]
+        fallbacks=[CommandHandler("cancel", cancel_set_costo)]
     )
     application.add_handler(set_cost_conversation)
     

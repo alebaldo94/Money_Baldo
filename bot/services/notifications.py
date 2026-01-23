@@ -1,9 +1,11 @@
 """Notification service."""
 
+import logging
 from telegram import Bot
 from telegram.error import TelegramError
-import asyncio
 from bot.config import MASTER_TELEGRAM_ID
+
+logger = logging.getLogger(__name__)
 
 
 async def notify_master(bot: Bot, message: str) -> bool:
@@ -24,7 +26,7 @@ async def notify_master(bot: Bot, message: str) -> bool:
         )
         return True
     except TelegramError as e:
-        print(f"Error notifying master: {e}")
+        logger.error(f"Error notifying master: {e}")
         return False
 
 
@@ -47,7 +49,7 @@ async def notify_user(bot: Bot, user_telegram_id: int, message: str) -> bool:
         )
         return True
     except TelegramError as e:
-        print(f"Error notifying user {user_telegram_id}: {e}")
+        logger.error(f"Error notifying user {user_telegram_id}: {e}")
         return False
 
 
