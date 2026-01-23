@@ -88,6 +88,8 @@ def main():
     # CallbackQueryHandler per pulsanti inline
     application.add_handler(CallbackQueryHandler(start_handler.language_callback, pattern="^lang_"))
     application.add_handler(CallbackQueryHandler(start_handler.menu_callback, pattern="^(saldo|movimenti|paga)$"))
+    application.add_handler(CallbackQueryHandler(start_handler.master_callback, pattern="^(master_|back_to_menu)"))
+
     
     # Client handlers
     application.add_handler(CommandHandler("saldo", saldo))
