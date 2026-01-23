@@ -46,6 +46,70 @@ def set_spotify_cost(session: Session, cost: float) -> Config:
     return config
 
 
+def get_billing_day(session: Session) -> int:
+    """Get billing day from database.
+
+    Args:
+        session: Database session
+
+    Returns:
+        Day of month for billing (1-28), default 1
+    """
+    config = session.query(Config).filter(Config.key == "billing_day").first()
+    if config:
+        try:
+            day = int(config.value)
+            if 1 <= day <= 28:
+                return day
+        except ValueError:
+            pass
+    return 1
+
+
+def set_billing_day(session: Session, day: int) -> Config:
+    """Set billing day in database.
+
+    Args:
+        session: Database session
+        day: Day of month (1-28)
+
+    Returns:
+        Config instance
+    """
+    config = session.query(Config).filter(Config.key == "billing_day").first()
+    if config:
+        config.value = str(day)
+    else:
+        config = Config(key="billing_day", value=str(day))
+        session.add(config)
+    session.commit()
+    session.refresh(config)
+    return config
+
+
+def get_participants_count() -> int:
+    """Get the number of Spotify participants.
+
+    Returns:
+        Number of participants (default 6)
+    """
+    return 6
+
+
+def get_cost_per_person(session: Session) -> float:
+    """Get cost per person (total cost / participants).
+
+    Args:
+        session: Database session
+
+    Returns:
+        Cost per person
+    """
+    total_cost = get_spotify_cost(session)
+    participants = get_participants_count()
+    return round(total_cost / participants, 2)
+
+
 def get_user_balance(session: Session, user: User) -> dict:
     """Calculate user's balance.
     

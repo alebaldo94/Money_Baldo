@@ -13,7 +13,10 @@ from bot.services.balance import (
     reject_transaction,
     get_spotify_cost,
     set_spotify_cost,
-    get_user_transactions
+    get_user_transactions,
+    get_billing_day,
+    set_billing_day,
+    get_cost_per_person
 )
 from bot.models import User, Transaction, TransactionTypeEnum, TransactionStatusEnum, RoleEnum
 
@@ -21,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 # Conversation states
 SET_COST_INPUT = 1
+SET_DAY_INPUT = 2
 
 
 async def check_master_access(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
@@ -266,18 +270,18 @@ async def set_costo_start(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     session = get_session()
     try:
         current_cost = get_spotify_cost(session)
+        cost_per_person = get_cost_per_person(session)
     finally:
         session.close()
 
-    message = f"""
-<b>💵 Set Spotify Monthly Cost</b>
+    message = f"""<b>💵 Imposta Costo Spotify Mensile</b>
 
-Current cost: €{current_cost:.2f}
+Costo attuale: <b>€{current_cost:.2f}</b>
+Costo per persona (÷6): <b>€{cost_per_person:.2f}</b>
 
-Please enter the new monthly cost (e.g., 13.99):
+Inserisci il nuovo costo mensile TOTALE (es. 17.99):
 
-Use /cancel to abort.
-"""
+Usa /cancel per annullare."""
 
     await update.message.reply_html(message)
     return SET_COST_INPUT
@@ -308,18 +312,18 @@ async def set_costo_input(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         session = get_session()
         try:
             set_spotify_cost(session, cost)
+            cost_per_person = get_cost_per_person(session)
             user = update.effective_user
-            logger.info(f"CONFIG UPDATED - spotify_monthly_cost = €{cost:.2f} - By: {user.username} (ID: {user.id})")
+            logger.info(f"CONFIG UPDATED - spotify_monthly_cost = €{cost:.2f} (per person: €{cost_per_person:.2f}) - By: {user.username} (ID: {user.id})")
         finally:
             session.close()
 
-        await update.message.reply_html(f"""
-<b>✅ Cost Updated</b>
+        await update.message.reply_html(f"""<b>✅ Costo Aggiornato</b>
 
-New monthly Spotify cost: <b>€{cost:.2f}</b>
+Nuovo costo mensile totale: <b>€{cost:.2f}</b>
+Costo per persona (÷6): <b>€{cost_per_person:.2f}</b>
 
-<i>This change will apply to future debits.</i>
-""")
+<i>Questa modifica si applicherà ai futuri addebiti.</i>""")
 
         return ConversationHandler.END
 
@@ -525,3 +529,92 @@ async def movimenti_back_callback(update: Update, context: ContextTypes.DEFAULT_
         )
     finally:
         session.close()
+
+
+async def set_giorno_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """Handle /set_giorno command - Set billing day.
+
+    Args:
+        update: Telegram update
+        context: Telegram context
+
+    Returns:
+        Next conversation state
+    """
+    user = update.effective_user
+    logger.info(f"CMD /set_giorno - User: {user.username} (ID: {user.id})")
+
+    if not await check_master_access(update, context):
+        logger.warning(f"ACCESS DENIED - /set_giorno - User: {user.username} (ID: {user.id})")
+        await update.message.reply_html("❌ <b>Accesso negato</b>\n\nSolo il Master può usare questo comando.")
+        return ConversationHandler.END
+
+    session = get_session()
+    try:
+        current_day = get_billing_day(session)
+    finally:
+        session.close()
+
+    message = f"""<b>📅 Imposta Giorno di Addebito</b>
+
+Giorno attuale: <b>{current_day}</b> del mese
+
+Inserisci il nuovo giorno di addebito (1-28):
+
+Usa /cancel per annullare."""
+
+    await update.message.reply_html(message)
+    return SET_DAY_INPUT
+
+
+async def set_giorno_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """Handle day input.
+
+    Args:
+        update: Telegram update
+        context: Telegram context
+
+    Returns:
+        ConversationHandler.END
+    """
+    try:
+        day = int(update.message.text)
+
+        if day < 1 or day > 28:
+            await update.message.reply_html("Il giorno deve essere compreso tra 1 e 28. Riprova:")
+            return SET_DAY_INPUT
+
+        # Save to database
+        session = get_session()
+        try:
+            set_billing_day(session, day)
+            user = update.effective_user
+            logger.info(f"CONFIG UPDATED - billing_day = {day} - By: {user.username} (ID: {user.id})")
+        finally:
+            session.close()
+
+        await update.message.reply_html(f"""<b>✅ Giorno Aggiornato</b>
+
+Nuovo giorno di addebito: <b>{day}</b> del mese
+
+<i>Gli addebiti verranno effettuati il giorno {day} di ogni mese.</i>""")
+
+        return ConversationHandler.END
+
+    except ValueError:
+        await update.message.reply_html("Inserisci un numero valido (1-28):")
+        return SET_DAY_INPUT
+
+
+async def cancel_set_giorno(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """Cancel set_giorno conversation.
+
+    Args:
+        update: Telegram update
+        context: Telegram context
+
+    Returns:
+        ConversationHandler.END
+    """
+    await update.message.reply_html("<b>Operazione annullata.</b>")
+    return ConversationHandler.END

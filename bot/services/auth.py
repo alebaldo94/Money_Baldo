@@ -80,12 +80,56 @@ def get_user_by_id(session: Session, user_id: int) -> User | None:
 
 def get_user_by_telegram_id(session: Session, telegram_id: int) -> User | None:
     """Get user by Telegram ID.
-    
+
     Args:
         session: Database session
         telegram_id: Telegram user ID
-    
+
     Returns:
         User instance or None
     """
     return session.query(User).filter(User.telegram_id == telegram_id).first()
+
+
+def get_unassociated_users(session: Session) -> list[User]:
+    """Get users with placeholder telegram_id (negative IDs).
+
+    Args:
+        session: Database session
+
+    Returns:
+        List of users with negative telegram_id
+    """
+    return session.query(User).filter(User.telegram_id < 0).all()
+
+
+def associate_user(session: Session, user_id: int, new_telegram_id: int) -> User | None:
+    """Associate a user with a new telegram_id.
+
+    Args:
+        session: Database session
+        user_id: Database user ID
+        new_telegram_id: New Telegram ID to associate
+
+    Returns:
+        Updated user or None if not found
+    """
+    user = session.query(User).filter(User.id == user_id).first()
+    if user:
+        user.telegram_id = new_telegram_id
+        session.commit()
+        session.refresh(user)
+    return user
+
+
+def is_new_user(session: Session, telegram_id: int) -> bool:
+    """Check if a telegram_id is not yet in the database.
+
+    Args:
+        session: Database session
+        telegram_id: Telegram user ID
+
+    Returns:
+        True if user is new, False otherwise
+    """
+    return session.query(User).filter(User.telegram_id == telegram_id).first() is None

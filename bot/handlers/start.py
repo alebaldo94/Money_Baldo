@@ -4,13 +4,23 @@ import logging
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from bot.database import get_session
-from bot.services.auth import get_or_create_user, is_master
+from bot.config import MASTER_TELEGRAM_ID
+from bot.services.auth import (
+    get_or_create_user,
+    is_master,
+    is_new_user,
+    get_unassociated_users,
+    associate_user,
+    get_user_by_telegram_id
+)
 from bot.services.balance import (
     get_user_balance,
     get_user_transactions,
     get_all_users_balances,
     get_pending_payments,
-    get_spotify_cost
+    get_spotify_cost,
+    get_billing_day,
+    get_cost_per_person
 )
 from bot.services.buttons import get_main_menu_keyboard, get_language_keyboard
 from bot.models import User, Transaction, TransactionTypeEnum, TransactionStatusEnum, RoleEnum
@@ -121,6 +131,131 @@ Use /paga to submit a payment."""
         else:
             await query.edit_message_text("To submit a payment, use the /paga command")
 
+    elif query.data == "request_association":
+        # Invia richiesta di associazione al master
+        logger.info(f"ASSOCIATION REQUEST - User: {user.username} (ID: {user.id})")
+
+        session = get_session()
+        try:
+            # Trova utenti non associati (con telegram_id negativo)
+            unassociated = get_unassociated_users(session)
+
+            if not unassociated:
+                if lang == "it":
+                    await query.edit_message_text(
+                        "<b>❌ Nessun utente disponibile per l'associazione.</b>\n\n"
+                        "Contatta l'amministratore.",
+                        parse_mode="HTML"
+                    )
+                else:
+                    await query.edit_message_text(
+                        "<b>❌ No users available for association.</b>\n\n"
+                        "Contact the administrator.",
+                        parse_mode="HTML"
+                    )
+                return
+
+            # Crea pulsanti per il master con gli utenti da associare
+            keyboard = []
+            for u in unassociated:
+                keyboard.append([InlineKeyboardButton(
+                    f"{u.username}",
+                    callback_data=f"assoc_{u.id}_{user.id}"
+                )])
+            keyboard.append([InlineKeyboardButton("❌ Annulla", callback_data="assoc_cancel")])
+
+            # Invia messaggio al master
+            try:
+                await context.bot.send_message(
+                    chat_id=MASTER_TELEGRAM_ID,
+                    text=f"<b>🔔 Richiesta di associazione</b>\n\n"
+                         f"Utente: <b>@{user.username or 'Sconosciuto'}</b>\n"
+                         f"Telegram ID: <code>{user.id}</code>\n\n"
+                         f"Seleziona l'utente da associare:",
+                    parse_mode="HTML",
+                    reply_markup=InlineKeyboardMarkup(keyboard)
+                )
+                logger.info(f"ASSOCIATION REQUEST SENT TO MASTER - For user: {user.username} (ID: {user.id})")
+
+                if lang == "it":
+                    await query.edit_message_text(
+                        "<b>✅ Richiesta inviata!</b>\n\n"
+                        "L'amministratore riceverà la tua richiesta e ti assocerà al tuo account.\n"
+                        "Riceverai una notifica quando l'associazione sarà completata.",
+                        parse_mode="HTML"
+                    )
+                else:
+                    await query.edit_message_text(
+                        "<b>✅ Request sent!</b>\n\n"
+                        "The administrator will receive your request and associate you with your account.\n"
+                        "You will receive a notification when the association is complete.",
+                        parse_mode="HTML"
+                    )
+            except Exception as e:
+                logger.error(f"Failed to send association request to master: {e}")
+                await query.edit_message_text("❌ Errore nell'invio della richiesta.", parse_mode="HTML")
+        finally:
+            session.close()
+
+
+async def association_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle user association callbacks (master only)."""
+    query = update.callback_query
+    await query.answer()
+    user = update.effective_user
+
+    logger.info(f"ASSOCIATION CALLBACK - User: {user.username} (ID: {user.id}) - Data: {query.data}")
+
+    # Verifica che sia il master
+    if user.id != MASTER_TELEGRAM_ID:
+        logger.warning(f"ACCESS DENIED - Association callback - User: {user.username} (ID: {user.id})")
+        await query.edit_message_text("❌ Accesso negato.")
+        return
+
+    if query.data == "assoc_cancel":
+        await query.edit_message_text("❌ Associazione annullata.")
+        return
+
+    # Estrai user_id e new_telegram_id da callback_data: assoc_{user_id}_{new_telegram_id}
+    try:
+        parts = query.data.split("_")
+        db_user_id = int(parts[1])
+        new_telegram_id = int(parts[2])
+    except (IndexError, ValueError):
+        await query.edit_message_text("❌ Errore nei dati.")
+        return
+
+    session = get_session()
+    try:
+        # Esegui l'associazione
+        associated_user = associate_user(session, db_user_id, new_telegram_id)
+
+        if associated_user:
+            logger.info(f"USER ASSOCIATED - {associated_user.username} now has telegram_id: {new_telegram_id}")
+
+            await query.edit_message_text(
+                f"<b>✅ Associazione completata!</b>\n\n"
+                f"Utente <b>{associated_user.username}</b> associato a Telegram ID <code>{new_telegram_id}</code>",
+                parse_mode="HTML"
+            )
+
+            # Notifica l'utente
+            try:
+                await context.bot.send_message(
+                    chat_id=new_telegram_id,
+                    text=f"<b>✅ Account associato!</b>\n\n"
+                         f"Sei stato associato all'account <b>{associated_user.username}</b>.\n\n"
+                         f"Ora puoi usare /start per accedere al menu.",
+                    parse_mode="HTML"
+                )
+                logger.info(f"ASSOCIATION NOTIFICATION SENT - To user: {new_telegram_id}")
+            except Exception as e:
+                logger.error(f"Failed to notify user of association: {e}")
+        else:
+            await query.edit_message_text("❌ Utente non trovato.")
+    finally:
+        session.close()
+
 
 async def master_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle master menu button callbacks."""
@@ -173,8 +308,9 @@ async def master_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                 for b in debitori:
                     msg += f"• {b['username']}: <b>€{b['owes']:.2f}</b>\n"
 
+            keyboard = [[InlineKeyboardButton("◀️ Menu", callback_data="back_to_menu")]]
             logger.info(f"MASTER SALDI SHOWN - By: {user.username} (ID: {user.id})")
-            await query.edit_message_text(msg, parse_mode="HTML")
+            await query.edit_message_text(msg, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
 
         elif query.data == "master_movimenti":
             # Lista utenti per vedere movimenti
@@ -208,7 +344,12 @@ async def master_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             pending = get_pending_payments(session)
 
             if not pending:
-                await query.edit_message_text("<b>✅ Nessun pagamento in attesa.</b>", parse_mode="HTML")
+                keyboard = [[InlineKeyboardButton("◀️ Menu", callback_data="back_to_menu")]]
+                await query.edit_message_text(
+                    "<b>✅ Nessun pagamento in attesa.</b>",
+                    parse_mode="HTML",
+                    reply_markup=InlineKeyboardMarkup(keyboard)
+                )
                 return
 
             msg = "<b>⏳ Pagamenti da confermare</b>\n\n"
@@ -221,8 +362,9 @@ async def master_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             msg += "Per approvare: <code>/conferma ID</code>\n"
             msg += "Per rifiutare: <code>/rifiuta ID</code>"
 
+            keyboard = [[InlineKeyboardButton("◀️ Menu", callback_data="back_to_menu")]]
             logger.info(f"MASTER PENDING SHOWN - By: {user.username} (ID: {user.id}) - Count: {len(pending)}")
-            await query.edit_message_text(msg, parse_mode="HTML")
+            await query.edit_message_text(msg, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
 
         elif query.data == "master_utenti":
             # Lista utenti
@@ -231,24 +373,33 @@ async def master_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             msg = "<b>👥 Utenti registrati</b>\n\n"
             for u in users:
                 role_emoji = "🔑" if u.role == RoleEnum.MASTER else "👤"
-                msg += f"{role_emoji} <b>{u.username or 'Sconosciuto'}</b>\n"
-                msg += f"   ID: {u.telegram_id}\n"
-                msg += f"   Ruolo: {u.role.value}\n\n"
+                status = "⚠️ Non associato" if u.telegram_id < 0 else ""
+                msg += f"{role_emoji} <b>{u.username or 'Sconosciuto'}</b> {status}\n"
+                msg += f"   ID: <code>{u.telegram_id}</code>\n\n"
 
+            keyboard = [[InlineKeyboardButton("◀️ Menu", callback_data="back_to_menu")]]
             logger.info(f"MASTER USERS SHOWN - By: {user.username} (ID: {user.id}) - Count: {len(users)}")
-            await query.edit_message_text(msg, parse_mode="HTML")
+            await query.edit_message_text(msg, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
 
         elif query.data == "master_costo":
-            # Mostra costo attuale
-            current_cost = get_spotify_cost(session)
-            msg = f"""<b>💵 Costo Spotify mensile</b>
+            # Mostra costo attuale con dettagli
+            total_cost = get_spotify_cost(session)
+            cost_per_person = get_cost_per_person(session)
+            billing_day = get_billing_day(session)
 
-Costo attuale: <b>€{current_cost:.2f}</b>
+            msg = f"""<b>💵 Impostazioni Spotify</b>
 
-Per modificare usa: <code>/set_costo</code>"""
+<b>Costo totale mensile:</b> €{total_cost:.2f}
+<b>Costo per persona (÷6):</b> €{cost_per_person:.2f}
+<b>Giorno di addebito:</b> {billing_day} del mese
 
-            logger.info(f"MASTER COST SHOWN - By: {user.username} (ID: {user.id}) - Cost: €{current_cost:.2f}")
-            await query.edit_message_text(msg, parse_mode="HTML")
+Per modificare:
+• Costo: <code>/set_costo</code>
+• Giorno: <code>/set_giorno</code>"""
+
+            keyboard = [[InlineKeyboardButton("◀️ Menu", callback_data="back_to_menu")]]
+            logger.info(f"MASTER COST SHOWN - By: {user.username} (ID: {user.id}) - Cost: €{total_cost:.2f}")
+            await query.edit_message_text(msg, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
 
         elif query.data == "back_to_menu":
             # Torna al menu master
@@ -274,13 +425,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     session = get_session()
     try:
-        db_user = get_or_create_user(
-            session,
-            telegram_id=user.id,
-            username=user.username
-        )
-
-        # Selezione lingua
+        # Selezione lingua prima di tutto
         lang = context.user_data.get("lang")
         if not lang:
             logger.info(f"LANGUAGE PROMPT - User: {user.username} (ID: {user.id})")
@@ -290,7 +435,36 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             )
             return
 
+        # Controlla se l'utente è nuovo (telegram_id non nel database)
+        existing_user = get_user_by_telegram_id(session, user.id)
+
+        if existing_user is None and user.id != MASTER_TELEGRAM_ID:
+            # Utente nuovo - mostra opzione per richiedere associazione
+            logger.info(f"NEW USER DETECTED - User: {user.username} (ID: {user.id})")
+
+            if lang == "it":
+                message = """<b>👋 Benvenuto su Money Baldo!</b>
+
+Il tuo account Telegram non è ancora associato a un utente nel sistema.
+
+Se fai parte del gruppo Spotify, richiedi l'associazione al tuo account."""
+                button_text = "🔗 Richiedi associazione"
+            else:
+                message = """<b>👋 Welcome to Money Baldo!</b>
+
+Your Telegram account is not yet associated with a user in the system.
+
+If you're part of the Spotify group, request association to your account."""
+                button_text = "🔗 Request association"
+
+            keyboard = [[InlineKeyboardButton(button_text, callback_data="request_association")]]
+            await update.message.reply_html(message, reply_markup=InlineKeyboardMarkup(keyboard))
+            return
+
+        # Utente esistente o master - procedi normalmente
+        db_user = get_or_create_user(session, telegram_id=user.id, username=user.username)
         is_admin = is_master(db_user)
+
         logger.info(f"USER LOGIN - User: {user.username} (ID: {user.id}) - Role: {'MASTER' if is_admin else 'CLIENT'}")
 
         if lang == "it":

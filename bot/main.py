@@ -41,7 +41,11 @@ from bot.handlers.master import (
     saldi_master,
     movimenti_utente,
     movimenti_utente_callback,
-    movimenti_back_callback
+    movimenti_back_callback,
+    set_giorno_start,
+    set_giorno_input,
+    cancel_set_giorno,
+    SET_DAY_INPUT
 )
 
 # Set up logging with file rotation
@@ -87,8 +91,9 @@ def main():
     application.add_handler(CommandHandler("start", start))
     # CallbackQueryHandler per pulsanti inline
     application.add_handler(CallbackQueryHandler(start_handler.language_callback, pattern="^lang_"))
-    application.add_handler(CallbackQueryHandler(start_handler.menu_callback, pattern="^(saldo|movimenti|paga)$"))
+    application.add_handler(CallbackQueryHandler(start_handler.menu_callback, pattern="^(saldo|movimenti|paga|request_association)$"))
     application.add_handler(CallbackQueryHandler(start_handler.master_callback, pattern="^(master_|back_to_menu)"))
+    application.add_handler(CallbackQueryHandler(start_handler.association_callback, pattern="^assoc_"))
 
     
     # Client handlers
@@ -134,6 +139,16 @@ def main():
         fallbacks=[CommandHandler("cancel", cancel_set_costo)]
     )
     application.add_handler(set_cost_conversation)
+
+    # Set billing day conversation handler
+    set_day_conversation = ConversationHandler(
+        entry_points=[CommandHandler("set_giorno", set_giorno_start)],
+        states={
+            SET_DAY_INPUT: [MessageHandler(filters.TEXT & ~filters.COMMAND, set_giorno_input)]
+        },
+        fallbacks=[CommandHandler("cancel", cancel_set_giorno)]
+    )
+    application.add_handler(set_day_conversation)
     
     # Error handler
     application.add_error_handler(error_handler)
