@@ -37,7 +37,10 @@ from bot.handlers.master import (
     set_costo_input,
     cancel_set_costo,
     SET_COST_INPUT,
-    saldi_master
+    saldi_master,
+    movimenti_utente,
+    movimenti_utente_callback,
+    movimenti_back_callback
 )
 
 # Set up logging
@@ -98,6 +101,11 @@ def main():
     application.add_handler(CommandHandler("conferma", conferma))
     application.add_handler(CommandHandler("rifiuta", rifiuta))
     application.add_handler(CommandHandler("saldi_master", saldi_master))
+    application.add_handler(CommandHandler("movimenti_utente", movimenti_utente))
+
+    # Callback handlers per movimenti utente
+    application.add_handler(CallbackQueryHandler(movimenti_utente_callback, pattern="^mov_user_"))
+    application.add_handler(CallbackQueryHandler(movimenti_back_callback, pattern="^mov_back$"))
     
     # Set cost conversation handler
     set_cost_conversation = ConversationHandler(

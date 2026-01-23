@@ -1,6 +1,6 @@
 """Master (admin) handlers for Money Baldo bot."""
 
-from telegram import Update
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes, ConversationHandler
 from sqlalchemy import func
 from bot.database import get_session
@@ -11,9 +11,10 @@ from bot.services.balance import (
     approve_transaction,
     reject_transaction,
     get_spotify_cost,
-    set_spotify_cost
+    set_spotify_cost,
+    get_user_transactions
 )
-from bot.models import User, TransactionTypeEnum
+from bot.models import User, Transaction, TransactionTypeEnum, TransactionStatusEnum, RoleEnum
 
 # Conversation states
 SET_COST_INPUT = 1
@@ -323,27 +324,167 @@ async def saldi_master(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     session = get_session()
     try:
         balances = get_all_users_balances(session)
-        lang = context.user_data.get("lang", "it")
-        debitori = [b for b in balances if b["owes"] > 0]
-        pari_credito = [b for b in balances if b["owes"] == 0]
+        # Filtra utenti senza transazioni e con telegram_id placeholder (negativi)
+        balances = [b for b in balances if b["total_debits"] > 0 or b["total_payments"] > 0]
 
-        if lang == "it":
-            msg = "<b>💸 Utenti a debito</b>\n\n"
+        msg = "<b>📊 TABELLA SALDI UTENTI</b>\n\n"
+        msg += "<pre>"
+        msg += f"{'Utente':<12} {'Versato':>10} {'Addebitato':>10} {'Saldo':>10}\n"
+        msg += "-" * 44 + "\n"
+
+        total_versato = 0
+        total_addebitato = 0
+
+        for b in sorted(balances, key=lambda x: x['username'] or 'ZZZ'):
+            username = (b['username'] or 'N/A')[:12]
+            versato = b['total_payments']
+            addebitato = b['total_debits']
+            saldo = versato - addebitato
+
+            total_versato += versato
+            total_addebitato += addebitato
+
+            # Simbolo per saldo
+            saldo_str = f"€{saldo:+.2f}" if saldo != 0 else "€0.00"
+
+            msg += f"{username:<12} €{versato:>8.2f} €{addebitato:>8.2f} {saldo_str:>10}\n"
+
+        msg += "-" * 44 + "\n"
+        total_saldo = total_versato - total_addebitato
+        msg += f"{'TOTALE':<12} €{total_versato:>8.2f} €{total_addebitato:>8.2f} €{total_saldo:+.2f}\n"
+        msg += "</pre>"
+
+        # Riepilogo debitori
+        debitori = [b for b in balances if b["owes"] > 0]
+        if debitori:
+            msg += "\n<b>⚠️ Utenti a debito:</b>\n"
             for b in debitori:
-                msg += f"• {b['username'] or 'Sconosciuto'}: €{b['owes']:.2f}\n"
-            msg += "\n<b>✅ Utenti in pari o credito</b>\n\n"
-            for b in pari_credito:
-                saldo = b['excess_paid'] if b['excess_paid'] > 0 else 0
-                msg += f"• {b['username'] or 'Sconosciuto'}: €{saldo:.2f}\n"
-        else:
-            msg = "<b>💸 Users in debt</b>\n\n"
-            for b in debitori:
-                msg += f"• {b['username'] or 'Unknown'}: €{b['owes']:.2f}\n"
-            msg += "\n<b>✅ Users settled or in credit</b>\n\n"
-            for b in pari_credito:
-                saldo = b['excess_paid'] if b['excess_paid'] > 0 else 0
-                msg += f"• {b['username'] or 'Unknown'}: €{saldo:.2f}\n"
+                msg += f"• {b['username']}: <b>€{b['owes']:.2f}</b>\n"
 
         await update.message.reply_html(msg)
+    finally:
+        session.close()
+
+
+async def movimenti_utente(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Mostra lista utenti per selezionare e vedere i movimenti."""
+    if not await check_master_access(update, context):
+        await update.message.reply_html("❌ <b>Accesso negato</b>\n\nSolo il Master può usare questo comando.")
+        return
+
+    session = get_session()
+    try:
+        # Prendi tutti gli utenti con transazioni
+        users = session.query(User).filter(User.role == RoleEnum.CLIENT).all()
+
+        if not users:
+            await update.message.reply_html("<b>Nessun utente trovato.</b>")
+            return
+
+        # Crea pulsanti inline per ogni utente
+        keyboard = []
+        for user in users:
+            # Conta transazioni dell'utente
+            trans_count = session.query(Transaction).filter(Transaction.user_id == user.id).count()
+            if trans_count > 0:
+                keyboard.append([InlineKeyboardButton(
+                    f"{user.username} ({trans_count} mov.)",
+                    callback_data=f"mov_user_{user.id}"
+                )])
+
+        if not keyboard:
+            await update.message.reply_html("<b>Nessun utente con movimenti.</b>")
+            return
+
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        await update.message.reply_html(
+            "<b>👤 Seleziona un utente per vedere i movimenti:</b>",
+            reply_markup=reply_markup
+        )
+    finally:
+        session.close()
+
+
+async def movimenti_utente_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Callback per mostrare i movimenti di un utente selezionato."""
+    query = update.callback_query
+    await query.answer()
+
+    # Estrai user_id dal callback_data
+    user_id = int(query.data.replace("mov_user_", ""))
+
+    session = get_session()
+    try:
+        user = session.query(User).filter(User.id == user_id).first()
+        if not user:
+            await query.edit_message_text("❌ Utente non trovato.")
+            return
+
+        # Prendi tutti i movimenti (non solo gli ultimi 10)
+        transactions = session.query(Transaction).filter(
+            Transaction.user_id == user.id
+        ).order_by(Transaction.created_at.desc()).all()
+
+        if not transactions:
+            await query.edit_message_text(f"<b>{user.username}</b>\n\nNessun movimento trovato.", parse_mode="HTML")
+            return
+
+        msg = f"<b>📋 Movimenti di {user.username}</b>\n\n"
+
+        tot_versamenti = 0
+        tot_addebiti = 0
+
+        for t in transactions:
+            if t.type == TransactionTypeEnum.PAYMENT:
+                type_emoji = "💳"
+                tot_versamenti += t.amount
+            else:
+                type_emoji = "🔴"
+                tot_addebiti += t.amount
+
+            status_emoji = "✅" if t.status == TransactionStatusEnum.APPROVED else ("⏳" if t.status == TransactionStatusEnum.PENDING else "❌")
+
+            data_str = t.created_at.strftime('%d/%m/%Y')
+            msg += f"{type_emoji}{status_emoji} {data_str} - €{t.amount:.2f}\n"
+
+        saldo = tot_versamenti - tot_addebiti
+        msg += f"\n<b>Riepilogo:</b>\n"
+        msg += f"Versamenti: €{tot_versamenti:.2f}\n"
+        msg += f"Addebiti: €{tot_addebiti:.2f}\n"
+        msg += f"<b>Saldo: €{saldo:+.2f}</b>"
+
+        # Aggiungi pulsante per tornare alla lista
+        keyboard = [[InlineKeyboardButton("◀️ Torna alla lista", callback_data="mov_back")]]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+
+        await query.edit_message_text(msg, parse_mode="HTML", reply_markup=reply_markup)
+    finally:
+        session.close()
+
+
+async def movimenti_back_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Callback per tornare alla lista utenti."""
+    query = update.callback_query
+    await query.answer()
+
+    session = get_session()
+    try:
+        users = session.query(User).filter(User.role == RoleEnum.CLIENT).all()
+
+        keyboard = []
+        for user in users:
+            trans_count = session.query(Transaction).filter(Transaction.user_id == user.id).count()
+            if trans_count > 0:
+                keyboard.append([InlineKeyboardButton(
+                    f"{user.username} ({trans_count} mov.)",
+                    callback_data=f"mov_user_{user.id}"
+                )])
+
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        await query.edit_message_text(
+            "<b>👤 Seleziona un utente per vedere i movimenti:</b>",
+            parse_mode="HTML",
+            reply_markup=reply_markup
+        )
     finally:
         session.close()
